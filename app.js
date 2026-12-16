@@ -2063,7 +2063,7 @@ async function resetAllData() {
     appData.plan = null;
 
     roomData = normalizeRoomData(JSON.parse(JSON.stringify(DEFAULT_ROOM_DATA)));
-    roomData.points = 8888;
+    roomData.points = 88888;
     petIsAsleep = Math.random() < 0.25;
     petState = "idle";
     petStateUntil = 0;
@@ -2715,7 +2715,12 @@ const MAP_CATALOG = {
     seaside:   { label: "うみべの部屋",   img: "assets/map_seaside.png" },
     nightloft: { label: "ほしぞらロフト", img: "assets/map_nightloft.png" },
     wallpaper_cute_pastel: { label: "かわいいパステル", img: "assets/wallpaper_cute_pastel.png" },
-    wallpaper_modern_gray: { label: "モダングレー",     img: "assets/wallpaper_modern_gray.png" }
+    wallpaper_modern_gray: { label: "モダングレー",     img: "assets/wallpaper_modern_gray.png" },
+    seaside: { label: "うみべの部屋", img: "assets/map_seaside.gif" },
+    halloween: { label: "ハロウィン", img: "assets/map_halloween.gif" },
+    christmas: { label: "クリスマス", img: "assets/map_christmas.gif" },
+    cyberpunk: { label: "サイバーパンク", img: "assets/map_cyberpunk.gif" },
+    space: { label: "宇宙", img: "assets/map_space.gif" }
 };
 
 // 壁紙の拡張子が png / jpg / webp のどれでも読み込めるよう、最初に実際のファイルを探す
@@ -2929,7 +2934,7 @@ let roomDragMoved = false;
 
 
 const DEFAULT_ROOM_DATA = {
-    points: 8888,
+    points: 88888,
     lastLoginDate: null,
     pet: null,
     ownedItemIds: [],
@@ -5842,7 +5847,12 @@ const GACHA_POOL = [
     { kind: "pet", id: "panda",     rarity: 3 },
     { kind: "map", id: "nightloft", rarity: 3 },
     { kind: "map", id: "wallpaper_cute_pastel", rarity: 2 },
-    { kind: "map", id: "wallpaper_modern_gray", rarity: 2 }
+    { kind: "map", id: "wallpaper_modern_gray", rarity: 2 },
+    { kind: "map", id: "halloween", rarity: 3 },
+    { kind: "map", id: "christmas", rarity: 3 },
+    { kind: "map", id: "cyberpunk", rarity: 3 },
+    { kind: "map", id: "space", rarity: 3 },
+    { kind: "map", id: "seaside", rarity: 3 }
 ];
 
 let gachaBusy = false;
