@@ -2,7 +2,7 @@
 // ・アプリ本体（html / js / css / json）… ネット優先。つながらないときだけ保存済みを使う
 //   → 更新を配ったとき、利用者に必ず新しい版が届く（古い版に居座らない）
 // ・画像・フォント … 保存済み優先。無ければ取得して保存する
-const CACHE = "yoyu-aru-v3.5";
+const CACHE = "yoyu-aru-v3.5.4";
 const CORE = ["./", "./index.html", "./app.js", "./i18n.js", "./style.css", "./manifest.json"];
 
 self.addEventListener("install", (event) => {

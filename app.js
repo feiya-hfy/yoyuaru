@@ -698,14 +698,25 @@ function startEditCategory(id) {
     openCategoryForm("edit");
 }
 
-function deleteCategoryById(id) {
+async function deleteCategoryById(id) {
     if (appData.categories.length <= 1) {
-        alert("カテゴリは最低1つ必要です。");
+        alert(t("カテゴリは最低1つ必要です。"));
         return;
     }
     const cat = getCategoryById(id);
     if (!cat) return;
-    if (!confirm(`「${cat.name}」を削除しますか？\n記録済みの支出は残りのカテゴリに移動されます。`)) return;
+    const ok = await showCenterConfirm({
+        id: "delete-category-confirm",
+        title: t("「{c}」を削除しますか？", { c: cat.name }),
+        rows: [
+            { icon: "drive_file_move", text: t("記録済みの支出は、残りのカテゴリに移動されます。") },
+            { icon: "block", text: t("元に戻せません") }
+        ],
+        okLabel: t("削除する"),
+        cancelLabel: t("キャンセル"),
+        danger: true
+    });
+    if (!ok) return;
 
     appData.categories = appData.categories.filter(c => String(c.id) !== String(id));
     const fallbackId = appData.categories[0].id;
@@ -1358,7 +1369,7 @@ function setupEventListeners() {
         renderBackupBanner();
     });
     document.getElementById("btn-replay-onboarding")?.addEventListener("click", () => {
-        document.getElementById("modal-data")?.classList.remove("open");
+        // データ管理の画面は開いたまま、その上に使い方を重ねて表示する
         if (typeof startOnboarding === "function") startOnboarding(true);
     });
     const soundToggle = document.getElementById("pref-sound");
@@ -1526,31 +1537,6 @@ function editExpense(id) {
     if (modal) modal.classList.add("open");
 }
 
-let undoBarTimer = null;
-
-function hideUndoBar() {
-    const bar = document.getElementById("undo-bar");
-    if (bar) bar.classList.remove("show");
-    clearTimeout(undoBarTimer);
-}
-
-function showUndoBar(message, onUndo) {
-    let bar = document.getElementById("undo-bar");
-    if (!bar) {
-        bar = document.createElement("div");
-        bar.id = "undo-bar";
-        bar.className = "undo-bar";
-        bar.innerHTML = '<span class="undo-bar-text"></span><button type="button" class="undo-bar-btn">' + t("元に戻す") + '</button>';
-        document.body.appendChild(bar);
-    }
-    bar.querySelector(".undo-bar-text").textContent = message;
-    const btn = bar.querySelector(".undo-bar-btn");
-    btn.onclick = () => { hideUndoBar(); onUndo(); };
-    bar.classList.add("show");
-    clearTimeout(undoBarTimer);
-    undoBarTimer = setTimeout(hideUndoBar, 6000);
-}
-
 // お金まわりの画面（予算・内訳・記録・グラフ・プラン・バックアップ案内）をまとめて描き直す
 function renderMoneyViews() {
     renderBudgetSummary();
@@ -1582,22 +1568,11 @@ function deleteExpense(id) {
     refreshAfterExpenseChange();
     vibrate(12);
 
-    // 取り消せる間はレシート画像を残し、時間が過ぎてから片付ける
-    const imageId = exp.receiptImageId;
-    const cleanup = setTimeout(() => {
-        if (imageId && exp.deletedAt && typeof deleteReceiptImage === "function") {
-            deleteReceiptImage(imageId).catch(() => {});
-        }
-    }, 6500);
-
-    showUndoBar(t("支出を削除しました"), () => {
-        clearTimeout(cleanup);
-        exp.deletedAt = null;
-        exp.updatedAt = new Date().toISOString();
-        saveData();
-        refreshAfterExpenseChange();
-        playPop();
-    });
+    // 元に戻す機能は無いので、レシート画像もすぐ片付ける
+    if (exp.receiptImageId && typeof deleteReceiptImage === "function") {
+        deleteReceiptImage(exp.receiptImageId).catch(() => {});
+    }
+    playPop();
 }
 
 async function confirmDeleteExpense(id) {
@@ -1606,7 +1581,7 @@ async function confirmDeleteExpense(id) {
         title: t("この支出を削除しますか？"),
         rows: [
             { icon: "delete", text: t("この支出を履歴から削除します。") },
-            { icon: "undo", text: t("削除した直後は、画面下の「元に戻す」で取り消せます。") }
+            { icon: "block", text: t("元に戻せません") }
         ],
         okLabel: t("削除する"),
         cancelLabel: t("キャンセル"),
@@ -1639,7 +1614,7 @@ function importAnyCsvFile(file) {
     const statusEl = document.getElementById("data-import-status");
     const reader = new FileReader();
 
-    reader.onload = (e) => {
+    reader.onload = async (e) => {
         let text;
         try {
             text = decodeCsvBuffer(e.target.result);
@@ -1649,10 +1624,23 @@ function importAnyCsvFile(file) {
 
         const firstLine = String(text).replace(/^\uFEFF/, "").split(/\r?\n/)[0].trim();
         if (firstLine === UNIFIED_CSV_MARKER) {
-            if (/^#\s*ROOM\s*$/im.test(text)
-                && !confirm("このCSVにはマイルーム（ポイント・家具・ペット）が含まれています。\n読み込むと、いまのマイルームはCSVの内容に置き換わります。\n（同じ月の予算も上書きされます）\n続けますか？")) {
-                if (statusEl) statusEl.textContent = "読み込みをキャンセルしました。";
-                return;
+            if (/^#\s*ROOM\s*$/im.test(text)) {
+                const ok = await showCenterConfirm({
+                    id: "import-csv-confirm",
+                    title: t("マイルームも読み込みますか？"),
+                    rows: [
+                        { icon: "pets", text: t("このCSVにはマイルーム（ポイント・家具・ペット）が含まれています。") },
+                        { icon: "sync_alt", text: t("いまのマイルームは、CSVの内容に置き換わります。") },
+                        { icon: "event_repeat", text: t("同じ月の予算も上書きされます。") }
+                    ],
+                    okLabel: t("読み込む"),
+                    cancelLabel: t("キャンセル"),
+                    danger: true
+                });
+                if (!ok) {
+                    if (statusEl) statusEl.textContent = t("読み込みをキャンセルしました。");
+                    return;
+                }
             }
             const result = importUnifiedCsvText(text);
             if (statusEl) {
@@ -2002,10 +1990,21 @@ function importUnifiedCsvText(text) {
     return { addedExpenses, addedCategories, updatedBudgets, roomImported, skippedDuplicates };
 }
 
-function resetCurrentMonthData() {
+async function resetCurrentMonthData() {
     const monthKey = getCurrentMonthKey();
     const label = formatMonthLabel(monthKey);
-    if (!confirm(`${label}の支出と予算をすべて削除します。よろしいですか？`)) return;
+    const ok = await showCenterConfirm({
+        id: "reset-month-confirm",
+        title: t("{m}のデータをリセットしますか？", { m: label }),
+        rows: [
+            { icon: "event_busy", text: t("{m}の支出と予算がすべて消えます", { m: label }) },
+            { icon: "block", text: t("元に戻せません") }
+        ],
+        okLabel: t("リセットする"),
+        cancelLabel: t("キャンセル"),
+        danger: true
+    });
+    if (!ok) return;
 
     const now = new Date().toISOString();
     const imageIds = [];
@@ -2706,7 +2705,7 @@ const PET_CATALOG = {
     shiba:   { label: "しばいぬ",   gobi: "わん",   defaultName: "まる" },
     hamster: { label: "ハムスター", gobi: "ちゅー", defaultName: "むぎ" },
     panda:   { label: "パンダ",     gobi: "もふ",   defaultName: "たけ" },
-    special: { label: t("スペシャル"), gobi: "♡",      defaultName: t("スペシャル") }   // 好感度100で仲間になる（ガチャには出ない）
+    special: { label: t("スペシャル"), gobi: "♡",      defaultName: "ルビー" }   // 好感度100で仲間になる（ガチャには出ない）
 };
 
 // 部屋（マップ）。default は最初から持っている部屋。
@@ -2758,7 +2757,8 @@ function roomExtraCsvPairs() {
         ["mapId", roomData.mapId || "default"],
         ["petNames", names],
         ["gachaPulls", (roomData.gacha && roomData.gacha.pulls) || 0],
-        ["affection", roomData.affection || 0]
+        ["affection", roomData.affection || 0],
+        ["nameTickets", roomData.nameTickets || 0]
     ];
 }
 
@@ -2773,6 +2773,7 @@ function applyRoomExtrasFromCsvMap(room, map) {
     });
     room.gacha = { pulls: parseInt(map.gachaPulls, 10) || 0 };
     room.affection = Math.min(AFFECTION_MAX, Math.max(0, parseInt(map.affection, 10) || 0));
+    room.nameTickets = Math.min(99, Math.max(0, parseInt(map.nameTickets, 10) || 0));
 }
 
 const AFFECTION_MAX = 100;
@@ -2788,26 +2789,137 @@ function renderAffection() {
     document.getElementById("affection-badge")?.classList.toggle("is-full", v >= AFFECTION_MAX);
 }
 
+// 「全データをリセット」と同じカード構造で、画像・入力欄つきのダイアログを出す。
+// 返り値：{ ok: true/false, value: 入力された文字 }
+function showCenterForm({ id, title, imgSrc, rows, field, okLabel, cancelLabel, hideCancel, requireValue }) {
+    return new Promise(resolve => {
+        document.getElementById(id)?.remove();
+        const overlay = document.createElement("div");
+        overlay.id = id;
+        overlay.className = "guide-overlay";
+        overlay.setAttribute("role", "dialog");
+        overlay.innerHTML =
+            `<div class="guide-card"><h4 class="guide-title"></h4>` +
+            `<div class="guide-pet"><img alt="" draggable="false"></div>` +
+            `<ul class="guide-list"></ul>` +
+            `<div class="guide-field"><label class="guide-field-label"></label><input type="text" class="guide-input" autocomplete="off" autocapitalize="off" spellcheck="false"></div>` +
+            `<div class="guide-actions"><button type="button" class="primary-button guide-ok"></button>` +
+            `<button type="button" class="guide-cancel"></button></div></div>`;
+        overlay.querySelector(".guide-title").textContent = title;
+
+        const petBox = overlay.querySelector(".guide-pet");
+        if (imgSrc) overlay.querySelector(".guide-pet img").src = imgSrc; else petBox.remove();
+
+        const ul = overlay.querySelector(".guide-list");
+        (rows || []).forEach(r => {
+            const li = document.createElement("li");
+            li.innerHTML = `<span class="material-icons-round"></span><span class="guide-text"></span>`;
+            li.children[0].textContent = r.icon;
+            li.children[1].textContent = r.text;
+            ul.appendChild(li);
+        });
+        if (!(rows && rows.length)) ul.remove();
+
+        const input = overlay.querySelector(".guide-input");
+        overlay.querySelector(".guide-field-label").textContent = (field && field.label) || "";
+        input.maxLength = (field && field.maxLength) || 12;
+        input.placeholder = (field && field.placeholder) || "";
+        input.value = (field && field.value) || "";
+
+        const ok = overlay.querySelector(".guide-ok");
+        ok.textContent = okLabel;
+        const cancelBtn = overlay.querySelector(".guide-cancel");
+        cancelBtn.textContent = cancelLabel || t("キャンセル");
+        if (hideCancel) cancelBtn.remove();
+
+        const done = (v) => { overlay.remove(); resolve(v); };
+        const submit = () => {
+            const value = input.value.trim();
+            if (requireValue && !value) {
+                input.classList.add("is-error");
+                input.focus();
+                return;
+            }
+            done({ ok: true, value });
+        };
+        input.addEventListener("input", () => input.classList.remove("is-error"));
+        input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); submit(); } });
+        ok.addEventListener("click", submit);
+        cancelBtn.addEventListener("click", () => done({ ok: false, value: "" }));
+        document.body.appendChild(overlay);   // ショップ・ガチャ（body直下）より手前に出すため
+        setTimeout(() => input.focus(), 120);
+    });
+}
+
+// スペシャルペットを仲間にする（100件の記録／確認用コードの両方から使う）
+function unlockSpecialPet(source) {
+    if (!roomData) return false;
+    if (!Array.isArray(roomData.ownedPets)) roomData.ownedPets = [];
+    if (roomData.ownedPets.includes("special")) return false;
+    roomData.ownedPets.push("special");
+    saveRoomData();
+    setTimeout(() => showSpecialUnlockNotice(), source === "code" ? 150 : 700);
+    return true;
+}
+
+// 手に入れたその場で名前をつけるカード（「全データをリセット」と同じ構造）
+async function showSpecialUnlockNotice() {
+    const res = await showCenterForm({
+        id: "special-unlock",
+        title: t("おめでとうございます！超レアペットをゲットしました！"),
+        imgSrc: PET_AWAKE_IMG.special,
+        field: { label: t("名前をつけよう"), placeholder: t("例：ルビー"), value: "", maxLength: 12 },
+        okLabel: t("この名前にする"),
+        hideCancel: true,
+        requireValue: false
+    });
+    const name = ((res && res.value) || "").trim().slice(0, 12) || petDefaultName("special");
+    roomData.petNames = roomData.petNames || {};
+    roomData.petNames.special = name;
+    // すでにスペシャルペットと暮らしているときは、部屋の名札も合わせる
+    if (roomData.pet && roomData.pet.type === "special") roomData.pet.name = name;
+    saveRoomData();
+    renderRoomPreview();
+}
+
+// データ管理の「コード入力」。確認用コードで、すぐにスペシャルペットを仲間にできる。
+const SECRET_CODES = { "tba2026": "special" };
+
+function setupSecretCode() {
+    const input = document.getElementById("input-secret-code");
+    const btn = document.getElementById("btn-apply-code");
+    const status = document.getElementById("code-status");
+    if (!input || !btn) return;
+    const say = (msg, isError) => {
+        if (!status) return;
+        status.textContent = msg;
+        status.style.color = isError ? "var(--danger)" : "var(--accent)";
+    };
+    const apply = () => {
+        const code = input.value.trim().toLowerCase();
+        if (!code) { say(t("コードを入力してください。"), true); return; }
+        const kind = SECRET_CODES[code];
+        if (kind !== "special") { say(t("コードが正しくありません。"), true); return; }
+        input.value = "";
+        if (unlockSpecialPet("code")) {
+            say(t("スペシャルペットを迎えました！"), false);
+            renderAffection();
+        } else {
+            say(t("スペシャルペットは、すでに仲間です。"), false);
+        }
+    };
+    btn.addEventListener("click", apply);
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); apply(); } });
+}
+
 function addAffection(points) {
     if (!roomData) return 0;
     const before = roomData.affection || 0;
     if (before >= AFFECTION_MAX) return 0;
     roomData.affection = Math.min(AFFECTION_MAX, before + (points || 1));
-    let unlocked = false;
-    if (roomData.affection >= AFFECTION_MAX && !roomData.ownedPets.includes("special")) {
-        roomData.ownedPets.push("special");
-        unlocked = true;
-    }
     saveRoomData();
     renderAffection();
-    if (unlocked) {
-        setTimeout(() => {
-            showCenterGuide("special-unlock", t("スペシャルペットが仲間に！"), [
-                { icon: "favorite", text: t("好感度が100になりました") },
-                { icon: "pets", text: t("ガチャ → コレクションから、いつでも切りかえられます") }
-            ], null, "OK");
-        }, 700);
-    }
+    if (roomData.affection >= AFFECTION_MAX) unlockSpecialPet("affection");
     return roomData.affection - before;
 }
 const TOY_ITEM_IDS = ["nezumi_karakuri", "toy_car_red", "wool_red", "toy_car", "toy_ball", "neko_toy"];
@@ -2828,6 +2940,7 @@ const DEFAULT_ROOM_DATA = {
     mapId: "default",
     gacha: { pulls: 0 },
     affection: 0,
+    nameTickets: 0,
     mini: null
 };
 
@@ -2868,6 +2981,7 @@ function normalizeRoomData(raw) {
     if (!MAP_CATALOG[d.mapId] || !d.ownedMaps.includes(d.mapId)) d.mapId = "default";
     d.gacha = { pulls: Math.max(0, Math.floor(Number(d.gacha && d.gacha.pulls) || 0)) };
     d.affection = Math.min(AFFECTION_MAX, Math.max(0, Math.floor(Number(d.affection) || 0)));
+    d.nameTickets = Math.min(99, Math.max(0, Math.floor(Number(d.nameTickets) || 0)));
 
     d.placedItems = d.placedItems
         .filter(it => it && typeof it === "object")
@@ -3482,9 +3596,7 @@ function getCurrentBudgetRatioOrNull() {
     return spent / budget;
 }
 
-// 予算の80%を超えたらペットの近くに顔文字を出す（100%以上はさらに落ち込んだ顔）
-const MOOD_FACE = { warn: "(；´･ω･)", over: "(；＿；)" };
-
+// 予算が増えてきたときのペットの表情（classだけ切り替える。顔文字は出さない）
 function refreshPetMood() {
     const ratio = getCurrentBudgetRatioOrNull();
     const isOver = ratio !== null && ratio >= 1;
@@ -3493,10 +3605,6 @@ function refreshPetMood() {
     document.querySelectorAll(".pet-item").forEach(el => {
         el.classList.toggle("mood-over", isOver);
         el.classList.toggle("mood-warn", isWarn);
-        const badge = el.querySelector(".mood-badge");
-        if (!badge) return;
-        badge.textContent = isOver ? MOOD_FACE.over : (isWarn ? MOOD_FACE.warn : "");
-        badge.classList.toggle("hidden", !(isOver || isWarn));
     });
 }
 
@@ -3593,8 +3701,8 @@ function choosePet(type) {
     const input = document.getElementById("pet-name-input");
     const isRabbit = type === "usagi";
     if (preview) preview.src = isRabbit ? PET_AWAKE_IMG.usagi : PET_AWAKE_IMG.neko;
-    if (title) title.textContent = `${isRabbit ? "うさぎ" : t("ねこ")}に名前をつけよう`;
-    if (input) { input.value = ""; input.placeholder = isRabbit ? "例：ぴょん" : t("例：もち"); }
+    if (title) title.textContent = t("{p}に名前をつけよう", { p: isRabbit ? t("うさぎ") : t("ねこ") });
+    if (input) { input.value = ""; input.placeholder = isRabbit ? t("例：ぴょん") : t("例：もち"); }
     document.getElementById("modal-pet-select")?.classList.remove("open");
     document.getElementById("modal-pet-name")?.classList.add("open");
     setTimeout(() => input?.focus(), 80);
@@ -3723,7 +3831,6 @@ function createPetElement(interactive, container) {
     el.innerHTML = `
         <img src="${img}" alt="${type}" draggable="false" decoding="async">
         <div class="pet-name-tag${roomData.pet.name ? "" : " hidden"}">${escapeHtml(roomData.pet.name || "")}</div>
-        <div class="mood-badge hidden"></div>
     `;
 
     if (!interactive) {
@@ -4074,11 +4181,33 @@ function openShop() {
     if (modal) modal.classList.add("open");
 }
 
+const NAME_TICKET_PRICE = 1000;
+const NAME_TICKET_IMG = "assets/nameticket.png";
+
 function renderShopGrid() {
     const grid = document.getElementById("shop-grid");
     const emptyHint = document.getElementById("shop-empty-hint");
     if (!grid) return;
     grid.innerHTML = "";
+
+    // 改名チケット（何度でも買える）
+    const tickets = roomData.nameTickets || 0;
+    const ticketCard = document.createElement("div");
+    ticketCard.className = "shop-card shop-card-ticket";
+    const canBuy = roomData.points >= NAME_TICKET_PRICE;
+    ticketCard.innerHTML = `
+        <div class="shop-card-image"><img src="${NAME_TICKET_IMG}" alt="" draggable="false"></div>
+        <div class="shop-card-label">${escapeHtml(t("改名チケット"))}</div>
+        <div class="shop-card-price">
+            <span class="material-icons-round">toll</span>
+            ${NAME_TICKET_PRICE.toLocaleString()}
+        </div>
+        <button class="shop-buy-btn" ${canBuy ? "" : "disabled"}>${escapeHtml(t("購入"))}</button>
+        ${tickets > 0 ? `<button class="shop-use-btn" type="button">${escapeHtml(t("持っている：{n}枚", { n: tickets }))} ／ ${escapeHtml(t("使う"))}</button>` : ""}
+    `;
+    ticketCard.querySelector(".shop-buy-btn").addEventListener("click", buyNameTicket);
+    ticketCard.querySelector(".shop-use-btn")?.addEventListener("click", () => openRenamePetCard());
+    grid.appendChild(ticketCard);
 
     const available = FURNITURE_CATALOG.filter(f => !roomData.ownedItemIds.includes(f.id));
 
@@ -4103,6 +4232,52 @@ function renderShopGrid() {
         card.querySelector(".shop-buy-btn").addEventListener("click", () => buyItem(item.id));
         grid.appendChild(card);
     });
+}
+
+function buyNameTicket() {
+    if (!roomData.pet) { showToast(t("一緒にいるペットがいません")); return; }
+    if (roomData.points < NAME_TICKET_PRICE) return;
+    roomData.points -= NAME_TICKET_PRICE;
+    roomData.nameTickets = (roomData.nameTickets || 0) + 1;
+    saveRoomData();
+    renderCurrency();
+    renderShopGrid();
+    playCoin();
+    vibrate(25);
+    // 買ったらすぐ、名前を変える画面を開く
+    openRenamePetCard();
+}
+
+// いま一緒にいるペットの名前を変える（改名チケットを1枚使う）
+async function openRenamePetCard() {
+    if (!roomData.pet) { showToast(t("一緒にいるペットがいません")); return false; }
+    if ((roomData.nameTickets || 0) < 1) return false;
+    const type = roomData.pet.type;
+    const res = await showCenterForm({
+        id: "rename-pet",
+        title: t("ペットの名前を変えよう"),
+        imgSrc: PET_AWAKE_IMG[type],
+        rows: [
+            { icon: "confirmation_number", text: t("改名チケットを1枚使います") },
+            { icon: "pets", text: t("いま一緒にいるペットの名前を変えられます") }
+        ],
+        field: { label: t("名前"), placeholder: t("例：もち"), value: roomData.pet.name || "", maxLength: 12 },
+        okLabel: t("名前を変える"),
+        cancelLabel: t("あとで"),
+        requireValue: true
+    });
+    if (!res.ok) return false;
+    const name = res.value.slice(0, 12);
+    roomData.pet.name = name;
+    roomData.petNames = roomData.petNames || {};
+    roomData.petNames[type] = name;
+    roomData.nameTickets = Math.max(0, (roomData.nameTickets || 0) - 1);
+    saveRoomData();
+    renderRoomPreview();
+    if (document.getElementById("modal-shop")?.classList.contains("open")) renderShopGrid();
+    showToast(t("名前を変えました"));
+    playCoin();
+    return true;
 }
 
 function buyItem(itemId) {
@@ -5478,7 +5653,7 @@ function writeOnboardingState(state) {
 
 // 画面中央に出す、最小限の案内カード
 // 「使い方」と同じカード構造の確認ダイアログ。OK なら true を返す。
-function showCenterConfirm({ id, title, rows, okLabel, cancelLabel, danger }) {
+function showCenterConfirm({ id, title, rows, okLabel, cancelLabel, danger, hideCancel }) {
     return new Promise(resolve => {
         document.getElementById(id)?.remove();
         const overlay = document.createElement("div");
@@ -5501,11 +5676,13 @@ function showCenterConfirm({ id, title, rows, okLabel, cancelLabel, danger }) {
         const ok = overlay.querySelector(".guide-ok");
         ok.textContent = okLabel;
         if (danger) ok.classList.add("is-danger");
-        overlay.querySelector(".guide-cancel").textContent = cancelLabel || t("キャンセル");
+        const cancelBtn = overlay.querySelector(".guide-cancel");
+        cancelBtn.textContent = cancelLabel || t("キャンセル");
+        if (hideCancel) cancelBtn.remove();
         const done = (v) => { overlay.remove(); resolve(v); };
         ok.addEventListener("click", () => done(true));
-        overlay.querySelector(".guide-cancel").addEventListener("click", () => done(false));
-        (document.querySelector(".app-container") || document.body).appendChild(overlay);
+        cancelBtn.addEventListener("click", () => done(false));
+        document.body.appendChild(overlay);   // ショップ・ガチャ（body直下）より手前に出すため
     });
 }
 
@@ -5532,7 +5709,7 @@ function showCenterGuide(id, title, rows, onClose, okLabel, parent) {
         overlay.remove();
         if (onClose) onClose();
     });
-    (parent || document.querySelector(".app-container") || document.body).appendChild(overlay);
+    (parent || document.body).appendChild(overlay);
 }
 
 function finishOnboarding() {
@@ -5620,6 +5797,7 @@ document.addEventListener("DOMContentLoaded", () => {
     });
     setupLanguageModal();
     setupRoomToggle();
+    setupSecretCode();
     renderAffection();
     // 画面サイズが変わっても、ペットが見える位置に保つ
     let resizeTimer = null;
