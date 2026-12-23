@@ -5854,7 +5854,12 @@ const GACHA_POOL = [
     { kind: "pet", id: "panda",     rarity: 3 },
     { kind: "map", id: "nightloft", rarity: 3 },
     { kind: "map", id: "wallpaper_cute_pastel", rarity: 2 },
-    { kind: "map", id: "wallpaper_modern_gray", rarity: 2 }
+    { kind: "map", id: "wallpaper_modern_gray", rarity: 2 },
+    { kind: "map", id: "halloween", rarity: 3 },
+    { kind: "map", id: "christmas", rarity: 3 },
+    { kind: "map", id: "cyberpunk", rarity: 3 },
+    { kind: "map", id: "space", rarity: 3 },
+    { kind: "map", id: "seaside", rarity: 3 }
 ];
 
 let gachaBusy = false;
