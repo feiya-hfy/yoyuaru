@@ -2712,10 +2712,14 @@ const PET_CATALOG = {
 const MAP_CATALOG = {
     default:   { label: "はじまりの部屋", img: "assets/wallpaper.jpg" },
     washitsu:  { label: "さくらの和室",   img: "assets/map_washitsu.png" },
-    seaside:   { label: "うみべの部屋",   img: "assets/map_seaside.png" },
     nightloft: { label: "ほしぞらロフト", img: "assets/map_nightloft.png" },
     wallpaper_cute_pastel: { label: "かわいいパステル", img: "assets/wallpaper_cute_pastel.png" },
-    wallpaper_modern_gray: { label: "モダングレー",     img: "assets/wallpaper_modern_gray.png" }
+    wallpaper_modern_gray: { label: "モダングレー",     img: "assets/wallpaper_modern_gray.png" },
+    seaside: { label: "うみべの部屋", img: "assets/map_seaside.gif" },
+    halloween: { label: "ハロウィン", img: "assets/map_halloween.gif" },
+    christmas: { label: "クリスマス", img: "assets/map_christmas.gif" },
+    cyberpunk: { label: "サイバーパンク", img: "assets/map_cyberpunk.gif" },
+    space: { label: "宇宙", img: "assets/map_space.gif" }
 };
 
 // 壁紙の拡張子が png / jpg / webp のどれでも読み込めるよう、最初に実際のファイルを探す
