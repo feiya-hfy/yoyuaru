@@ -33,6 +33,7 @@ function buildReceiptPrompt() {
     ].join("\n");
 }
 
+const DEFAULT_MODEL = "gemini-3.5-flash-lite";
 const DAILY_LIMIT_PER_DEVICE = 1;
 const DAILY_LIMIT_PER_IP = 10;       // 学校や会社など、同じ回線を使う人が多い場合の保険
 const MAX_IMAGE_BASE64_CHARS = 2_500_000;   // 約1.8MB。アプリ側で縮小済みなので十分
@@ -68,6 +69,10 @@ export default {
     async fetch(request, env) {
         const cors = corsHeaders(env, request);
         if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
+        // ブラウザで URL を開くと、設定できているか確認できる（キーの中身は出さない）
+        if (request.method === "GET") {
+            return json({ ok: true, hasKey: !!env.GEMINI_API_KEY, hasKV: !!env.RATE, model: env.GEMINI_MODEL || DEFAULT_MODEL, allowedOrigin: env.ALLOWED_ORIGIN || "*" }, 200, cors);
+        }
         if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405, cors);
 
         let body;
@@ -95,7 +100,7 @@ export default {
         ]);
 
         // --- Gemini へ中継（画像は保存しない） ---
-        const model = env.GEMINI_MODEL || "gemini-2.5-flash";
+        const model = env.GEMINI_MODEL || DEFAULT_MODEL;
         let res;
         try {
             res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
@@ -103,7 +108,7 @@ export default {
                 headers: { "Content-Type": "application/json", "x-goog-api-key": env.GEMINI_API_KEY },
                 body: JSON.stringify({
                     contents: [{ parts: [{ text: buildReceiptPrompt() }, { inline_data: { mime_type: "image/jpeg", data: image } }] }],
-                    generationConfig: { temperature: 0, responseMimeType: "application/json" }
+                    generationConfig: { responseMimeType: "application/json" }
                 })
             });
         } catch (e) {
@@ -112,11 +117,15 @@ export default {
         }
         if (!res.ok) {
             await env.RATE.put(devKey, String(devCount), ttl);
-            return json({ error: "upstream_error" }, 502, cors);
+            return json({ error: "upstream_error", status: res.status }, 502, cors);
         }
         const data = await res.json();
         let text = "";
-        try { text = data.candidates[0].content.parts.map(p => p.text || "").join(""); } catch (e) { /* 空のまま返す */ }
-        return json({ text }, 200, cors);
+        try { text = data.candidates[0].content.parts.map(p => p.text || "").join(""); } catch (e) { /* 下で空として扱う */ }
+        if (!text) {
+            await env.RATE.put(devKey, String(devCount), ttl);   // 中身が空なら数えない
+            return json({ error: "empty_response" }, 502, cors);
+        }
+        return json({ text, remaining: Math.max(0, DAILY_LIMIT_PER_DEVICE - devCount - 1) }, 200, cors);
     }
 };

@@ -2063,7 +2063,7 @@ async function resetAllData() {
     appData.plan = null;
 
     roomData = normalizeRoomData(JSON.parse(JSON.stringify(DEFAULT_ROOM_DATA)));
-    roomData.points = 88888;
+    roomData.points = 8888;
     petIsAsleep = Math.random() < 0.25;
     petState = "idle";
     petStateUntil = 0;
@@ -2715,12 +2715,7 @@ const MAP_CATALOG = {
     seaside:   { label: "うみべの部屋",   img: "assets/map_seaside.png" },
     nightloft: { label: "ほしぞらロフト", img: "assets/map_nightloft.png" },
     wallpaper_cute_pastel: { label: "かわいいパステル", img: "assets/wallpaper_cute_pastel.png" },
-    wallpaper_modern_gray: { label: "モダングレー",     img: "assets/wallpaper_modern_gray.png" },
-    seaside: { label: "うみべの部屋", img: "assets/map_seaside.gif" },
-    halloween: { label: "ハロウィン", img: "assets/map_halloween.gif" },
-    christmas: { label: "クリスマス", img: "assets/map_christmas.gif" },
-    cyberpunk: { label: "サイバーパンク", img: "assets/map_cyberpunk.gif" },
-    space: { label: "宇宙", img: "assets/map_space.gif" }
+    wallpaper_modern_gray: { label: "モダングレー",     img: "assets/wallpaper_modern_gray.png" }
 };
 
 // 壁紙の拡張子が png / jpg / webp のどれでも読み込めるよう、最初に実際のファイルを探す
@@ -2934,7 +2929,7 @@ let roomDragMoved = false;
 
 
 const DEFAULT_ROOM_DATA = {
-    points: 88888,
+    points: 8888,
     lastLoginDate: null,
     pet: null,
     ownedItemIds: [],
@@ -5094,6 +5089,11 @@ const OCR_SERVER_URL = SUPABASE_BASE_URL + "/functions/v1/scan-receipt";
 const OCR_SERVER_ANON_KEY = "sb_publishable_7TdvqziSh_1XleGqwYnF5g_LslTFS8x";
 const DEVICE_ID_KEY = "yoyu_aru_device_id";
 
+// ▼ Cloudflare Worker（receipt-proxy.js）をデプロイしたら、その URL をここに貼る。
+//   例：https://yoyu-aru-receipt.xxxx.workers.dev
+//   空のままなら、これまでどおり Supabase の関数を使う。
+const RECEIPT_PROXY_URL = "";
+
 function supabaseFunctionHeaders() {
     const headers = { "Content-Type": "application/json" };
     if (OCR_SERVER_ANON_KEY) headers["apikey"] = OCR_SERVER_ANON_KEY;
@@ -5125,7 +5125,7 @@ function getDeviceId() {
 }
 
 function isReceiptScanAvailable() {
-    return !!OCR_SERVER_URL || isOcrConfigured();
+    return !!RECEIPT_PROXY_URL || !!OCR_SERVER_URL || isOcrConfigured();
 }
 
 async function recognizeReceiptViaServer(dataUrl) {
@@ -5134,11 +5134,12 @@ async function recognizeReceiptViaServer(dataUrl) {
     const timer = controller ? setTimeout(() => controller.abort(), 25000) : null;
     let res;
     try {
-        const headers = supabaseFunctionHeaders();
-        res = await fetch(OCR_SERVER_URL, {
+        // Worker には Supabase 用のヘッダーを付けない（付けると CORS で止まる）
+        const headers = RECEIPT_PROXY_URL ? { "Content-Type": "application/json" } : supabaseFunctionHeaders();
+        res = await fetch(RECEIPT_PROXY_URL || OCR_SERVER_URL, {
             method: "POST",
             headers: headers,
-            body: JSON.stringify({ image: base64, mime: "image/jpeg", device: getDeviceId() }),
+            body: JSON.stringify({ image: base64, mime: "image/jpeg", device: getDeviceId(), deviceId: getDeviceId() }),
             signal: controller ? controller.signal : undefined
         });
     } catch (e) {
@@ -5160,7 +5161,9 @@ async function recognizeReceiptViaServer(dataUrl) {
         return { ok: false, httpOk: true, error: msg, limited: true, remaining: 0 };
     }
     if (!res.ok || !json) {
-        return { ok: false, httpOk: false, error: t("読み取りサービスに接続できませんでした。時間をおいて試してください。") };
+        // 原因を調べられるように、エラーコードも表示する
+        const code = [res.status, json && json.error, json && json.status].filter(Boolean).join(" / ");
+        return { ok: false, httpOk: false, error: `${t("読み取りサービスに接続できませんでした。時間をおいて試してください。")}[${code}]` };
     }
     const parsed = parseReceiptResponse(json.text);
     return Object.assign({ httpOk: true, remaining: (typeof json.remaining === "number" ? json.remaining : null) }, parsed);
@@ -5576,7 +5579,7 @@ function extractResponseText(provider, json) {
 async function recognizeReceipt(dataUrl, settings) {
     const s = settings || getOcrSettings();
     // 自分のキーを入れている人はこれまでどおり直接送る。入れていなければサーバー経由（キー不要）
-    if (!s.apiKey && OCR_SERVER_URL) return recognizeReceiptViaServer(dataUrl);
+    if (!s.apiKey && (RECEIPT_PROXY_URL || OCR_SERVER_URL)) return recognizeReceiptViaServer(dataUrl);
     if (!s.apiKey) {
         return { ok: false, httpOk: false, error: t("APIキーが設定されていません。") };
     }
@@ -5847,12 +5850,7 @@ const GACHA_POOL = [
     { kind: "pet", id: "panda",     rarity: 3 },
     { kind: "map", id: "nightloft", rarity: 3 },
     { kind: "map", id: "wallpaper_cute_pastel", rarity: 2 },
-    { kind: "map", id: "wallpaper_modern_gray", rarity: 2 },
-    { kind: "map", id: "halloween", rarity: 3 },
-    { kind: "map", id: "christmas", rarity: 3 },
-    { kind: "map", id: "cyberpunk", rarity: 3 },
-    { kind: "map", id: "space", rarity: 3 },
-    { kind: "map", id: "seaside", rarity: 3 }
+    { kind: "map", id: "wallpaper_modern_gray", rarity: 2 }
 ];
 
 let gachaBusy = false;

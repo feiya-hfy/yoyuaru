@@ -10,5 +10,5 @@ id = "ここに KV の id"
 
 [vars]
 # アプリを公開している URL の origin（例：https://ユーザー名.github.io）
-ALLOWED_ORIGIN = "https://ユーザー名.github.io"
-# GEMINI_MODEL = "gemini-2.5-flash"
+ALLOWED_ORIGIN = "https://feiya-bta.github.io"
+# GEMINI_MODEL = "gemini-3.5-flash-lite"
